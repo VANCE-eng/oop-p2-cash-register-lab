@@ -2,7 +2,7 @@
 cash_register.py
 
 Models a retail cash register supporting:
-  - Adding items with quantity
+  - Adding items (with optional quantity, defaults to 1)
   - Applying a percentage discount
   - Voiding the most recent transaction
   - Validating the discount is an integer between 0 and 100
@@ -13,21 +13,11 @@ class CashRegister:
     """
     A cash register that tracks items, a running total,
     a configurable discount, and a history of transactions.
-
-    Attributes:
-        discount (int): Percentage off (0-100 inclusive). Invalid values
-                        are rejected and print "Not valid discount".
-        total (float): Running price total of all items added.
-        items (list[str]): Flat list of item names added.
-        previous_transactions (list[dict]): One entry per add_item() call,
-                        stored as {"item": ..., "price": ..., "quantity": ...}.
     """
 
     def __init__(self, discount=0):
-        # Default discount is 0 if the caller supplies nothing.
-        # Use the property setter so validation always runs.
         self._discount = 0
-        self.discount = discount
+        self.discount = discount      # runs the property setter (validates)
 
         self.total = 0
         self.items = []
@@ -44,13 +34,10 @@ class CashRegister:
     @discount.setter
     def discount(self, value):
         """
-        Validate the discount before assigning it.
+        Validate and set the discount.
 
-        A valid discount:
-          - is an int (bool is explicitly rejected — True/False are ints in Python)
-          - is between 0 and 100 inclusive
-
-        Anything else prints "Not valid discount" and leaves the old value intact.
+        A valid discount is an int (bool rejected) between 0 and 100 inclusive.
+        Invalid values print "Not valid discount" and leave the old value intact.
         """
         if isinstance(value, bool) or not isinstance(value, int):
             print("Not valid discount")
@@ -63,17 +50,24 @@ class CashRegister:
     # ------------------------------------------------------------------ #
     # Methods                                                            #
     # ------------------------------------------------------------------ #
-    def add_item(self, item, price, quantity):
+    def add_item(self, item, price, quantity=1):
         """
-        Record a purchase of `quantity` units of `item` at `price` each.
+        Add `quantity` units of `item` at `price` each.
+
+        `quantity` is optional and defaults to 1.
 
         Effects:
             - Adds price * quantity to `total`.
-            - Appends `item` to `items`.
-            - Appends a dict with item / price / quantity to `previous_transactions`.
+            - Appends the item name to `items` once per unit purchased
+              (so 3 tomatoes → "tomato" appears 3 times).
+            - Records an entry in `previous_transactions`.
         """
         self.total += price * quantity
-        self.items.append(item)
+
+        # items is a flat list of names — one entry per unit.
+        for _ in range(quantity):
+            self.items.append(item)
+
         self.previous_transactions.append(
             {"item": item, "price": price, "quantity": quantity}
         )
@@ -83,21 +77,22 @@ class CashRegister:
         Apply the configured discount to the current total, then consume
         the most recent transaction entry.
 
-        Effects:
-            - Reduces `total` by `discount` percent.
-            - Pops the last entry from `previous_transactions`.
-            - Pops the matching item name from `items` (if any).
-            - If `previous_transactions` is empty, prints
-              "There is no discount to apply." and does nothing.
+        Behavior:
+            - If no discount is configured (discount == 0), do nothing silently.
+            - If a discount is set but there's no history, print
+              "There is no discount to apply."
+            - Otherwise, reduce `total` by `discount` percent, pop the last
+              transaction entry, and pop the corresponding item name.
         """
+        # No discount configured → nothing to do, and stay silent.
+        if self.discount == 0:
+            return
+
         if not self.previous_transactions:
             print("There is no discount to apply.")
             return
 
-        # Apply the percentage discount to the total.
         self.total -= self.total * (self.discount / 100)
-
-        # The spec requires removing the last transaction entry as well.
         self.previous_transactions.pop()
         if self.items:
             self.items.pop()
@@ -108,10 +103,10 @@ class CashRegister:
 
         Effects:
             - Subtracts the last transaction's contribution from `total`.
-            - Pops the last entry from `previous_transactions`.
-            - Pops the matching item name from `items` (if any).
-            - If `previous_transactions` is empty, prints
-              "There is no transaction to void." and does nothing.
+            - Pops the last transaction from `previous_transactions`.
+            - Removes one matching item name from `items` per unit voided.
+            - If there is no history, prints
+              "There is no transaction to void."
         """
         if not self.previous_transactions:
             print("There is no transaction to void.")
@@ -119,8 +114,12 @@ class CashRegister:
 
         last = self.previous_transactions.pop()
         self.total -= last["price"] * last["quantity"]
-        if self.items:
-            self.items.pop()
+
+        # Remove the matching number of item-name entries from `items`.
+        qty = last["quantity"]
+        for _ in range(qty):
+            if self.items:
+                self.items.pop()
 
     # ------------------------------------------------------------------ #
     # Convenience                                                        #
